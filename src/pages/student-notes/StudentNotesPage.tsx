@@ -256,20 +256,31 @@ export default function StudentNotesPage() {
   }, [selectedWeekInfo?._id]);
 
   // ==============================
-  // WEEK DAYS: THỨ 2 ĐẾN THỨ 6
-  // Giả định startDate của AcademicWeek là thứ Hai.
+  // WEEK DAYS: HIỂN THỊ ĐÚNG THỨ 2 ĐẾN THỨ 6
+  // Tuần học trong dữ liệu có thể bắt đầu vào Chủ nhật.
+  // Vì vậy phải tìm ngày Thứ 2 đầu tiên trong khoảng tuần,
+  // không mặc định startDate luôn là Thứ 2.
   // ==============================
 
   const weekDays = useMemo(() => {
     if (!selectedWeekInfo) return [];
 
+    const startDate = selectedWeekInfo.startDate.slice(0, 10);
+    const endDate = selectedWeekInfo.endDate.slice(0, 10);
+    const [year, month, day] = startDate.split('-').map(Number);
+    const start = new Date(year, month - 1, day);
+
+    // JavaScript: Chủ nhật = 0, Thứ 2 = 1, ..., Thứ 6 = 5.
+    const daysUntilMonday = (8 - start.getDay()) % 7;
+    const monday = addDaysToDateString(startDate, daysUntilMonday);
+
     return Array.from({ length: 5 }, (_, index) => {
-      const date = addDaysToDateString(selectedWeekInfo.startDate, index);
+      const date = addDaysToDateString(monday, index);
       return {
         date,
         label: `Thứ ${index + 2}`,
       };
-    });
+    }).filter((item) => item.date >= startDate && item.date <= endDate);
   }, [selectedWeekInfo]);
 
   // ==============================
