@@ -1,6 +1,6 @@
-
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import api from '../../api/api';
+import useAcademicWeeks from '../../types/useAcademicWeeks';
 
 import {
   Alert,
@@ -65,18 +65,21 @@ interface SelectedStudent {
   className: string;
 }
 
-interface StudentInNote {
-  studentId: string;
-  studentName: string;
-  className: string;
+interface NoteEntry {
+  _id: string;
+  date: string;
+  content: string;
+  createdAt?: string;
 }
 
 interface StudentNote {
   _id: string;
-  students: StudentInNote[];
-  note: string;
-  createdAt: string;
-  updatedAt: string;
+  studentId: string;
+  studentName: string;
+  className: string;
+  academicYear: string;
+  weekNumber: number;
+  entries: NoteEntry[];
 }
 
 interface StudentNoteTemplate {
@@ -85,44 +88,96 @@ interface StudentNoteTemplate {
   active: boolean;
 }
 
+interface AcademicWeek {
+  _id: string;
+  weekNumber: number;
+  startDate: string;
+  endDate: string;
+  academicYear: string;
+}
+
+// ==============================
+// DATE HELPERS
+// ==============================
+
+const getLocalDateString = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const addDaysToDateString = (dateString: string, days: number) => {
+  const [year, month, day] = dateString.slice(0, 10).split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() + days);
+  return getLocalDateString(date);
+};
+
+const formatDate = (dateString: string) => {
+  if (!dateString) return '';
+  const [year, month, day] = dateString.slice(0, 10).split('-');
+  return `${day}/${month}/${year}`;
+};
+
 // ==============================
 // MAIN COMPONENT
 // ==============================
 
 export default function StudentNotesPage() {
-  // Student search
+  // Tuáº§n há»c: dÃ¹ng hook hiá»‡n cÃ³, khÃ´ng tá»± tÃ­nh tuáº§n hiá»‡n táº¡i
+  const {
+    weeks,
+    currentWeek,
+    selectedWeek,
+    setSelectedWeek,
+  } = useAcademicWeeks();
+
+  const academicWeeks = weeks as AcademicWeek[];
+  const selectedWeekInfo = useMemo(
+    () =>
+      academicWeeks.find(
+        (week) => Number(week.weekNumber) === Number(selectedWeek)
+      ),
+    [academicWeeks, selectedWeek]
+  );
+
+  // TÃ¬m vÃ  chá»n há»c sinh
   const [name, setName] = useState('');
   const [className, setClassName] = useState('');
   const [classOptions, setClassOptions] = useState<ClassOption[]>([]);
   const [suggestions, setSuggestions] = useState<StudentSuggestion[]>([]);
   const [selectedStudents, setSelectedStudents] = useState<SelectedStudent[]>([]);
 
-  // Note
+  // Ná»™i dung ghi nháº­n
   const [note, setNote] = useState('');
+  const [noteDate, setNoteDate] = useState(getLocalDateString());
   const [selectedTemplate, setSelectedTemplate] = useState('');
 
-  // Data
+  // Dá»¯ liá»‡u theo tuáº§n
   const [notes, setNotes] = useState<StudentNote[]>([]);
   const [templates, setTemplates] = useState<StudentNoteTemplate[]>([]);
 
-  // Loading
+  // Tráº¡ng thÃ¡i táº£i/lÆ°u
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Search records
+  // TÃ¬m kiáº¿m trong báº£ng
   const [recordSearch, setRecordSearch] = useState('');
 
-  // Edit note
+  // Sá»­a má»™t ghi chÃº con
   const [editingNote, setEditingNote] = useState<StudentNote | null>(null);
+  const [editingEntryId, setEditingEntryId] = useState('');
   const [editText, setEditText] = useState('');
+  const [editDate, setEditDate] = useState('');
 
-  // Template management
+  // Quáº£n lÃ½ ghi chÃº máº«u
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [templateEditId, setTemplateEditId] = useState('');
   const [templateDraft, setTemplateDraft] = useState('');
   const [templateSaving, setTemplateSaving] = useState(false);
 
-  // Notification
+  // ThÃ´ng bÃ¡o
   const [message, setMessage] = useState('');
   const [severity, setSeverity] = useState<'success' | 'error'>('success');
   const [snackbarOpen, setSnackbarOpen] = useState(false);
@@ -141,13 +196,26 @@ export default function StudentNotesPage() {
   // ==============================
 
   const fetchNotes = async () => {
+    if (!selectedWeekInfo) {
+      setNotes([]);
+      return;
+    }
+
     try {
       setLoading(true);
-      const res = await api.get('/api/student-notes');
+      const params = new URLSearchParams({
+        academicYear: selectedWeekInfo.academicYear,
+        weekNumber: String(selectedWeekInfo.weekNumber),
+      });
+
+      const res = await api.get(
+        `/api/student-notes-weekly?${params.toString()}`
+      );
       setNotes(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
-      console.error('Lỗi lấy danh sách ghi chú:', error);
-      showMessage('Không thể tải danh sách ghi chú', 'error');
+      console.error('Lá»—i láº¥y ghi chÃº theo tuáº§n:', error);
+      setNotes([]);
+      showMessage('KhÃ´ng thá»ƒ táº£i danh sÃ¡ch ghi chÃº theo tuáº§n', 'error');
     } finally {
       setLoading(false);
     }
@@ -158,8 +226,8 @@ export default function StudentNotesPage() {
       const res = await api.get('/api/student-note-templates?all=true');
       setTemplates(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
-      console.error('Lỗi lấy ghi chú mẫu:', error);
-      showMessage('Không thể tải danh mục ghi chú mẫu', 'error');
+      console.error('Lá»—i láº¥y ghi chÃº máº«u:', error);
+      showMessage('KhÃ´ng thá»ƒ táº£i danh má»¥c ghi chÃº máº«u', 'error');
     }
   };
 
@@ -168,15 +236,41 @@ export default function StudentNotesPage() {
       const res = await api.get('/api/classes/with-teacher');
       setClassOptions(Array.isArray(res.data) ? res.data : []);
     } catch (error) {
-      console.error('Lỗi lấy danh sách lớp:', error);
+      console.error('Lá»—i láº¥y danh sÃ¡ch lá»›p:', error);
     }
   };
 
   useEffect(() => {
-    fetchNotes();
     fetchTemplates();
     fetchClasses();
   }, []);
+
+  useEffect(() => {
+    if (selectedWeekInfo) {
+      fetchNotes();
+    } else {
+      setNotes([]);
+    }
+    // Chá»‰ táº£i láº¡i khi tuáº§n Ä‘Æ°á»£c chá»n thay Ä‘á»•i hoáº·c danh sÃ¡ch tuáº§n Ä‘Æ°á»£c táº£i xong.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedWeekInfo?._id]);
+
+  // ==============================
+  // WEEK DAYS: THá»¨ 2 Äáº¾N THá»¨ 6
+  // Giáº£ Ä‘á»‹nh startDate cá»§a AcademicWeek lÃ  thá»© Hai.
+  // ==============================
+
+  const weekDays = useMemo(() => {
+    if (!selectedWeekInfo) return [];
+
+    return Array.from({ length: 5 }, (_, index) => {
+      const date = addDaysToDateString(selectedWeekInfo.startDate, index);
+      return {
+        date,
+        label: `Thá»© ${index + 2}`,
+      };
+    });
+  }, [selectedWeekInfo]);
 
   // ==============================
   // SEARCH STUDENTS
@@ -199,8 +293,8 @@ export default function StudentNotesPage() {
             name.trim()
               .normalize('NFD')
               .replace(/[\u0300-\u036f]/g, '')
-              .replace(/đ/g, 'd')
-              .replace(/Đ/g, 'D')
+              .replace(/Ä‘/g, 'd')
+              .replace(/Ä/g, 'D')
               .toLowerCase()
           );
         }
@@ -217,16 +311,10 @@ export default function StudentNotesPage() {
           ? res.data
           : [];
 
-        // Không hiển thị học sinh đã chọn
-        const selectedIds = new Set(
-          selectedStudents.map((s) => s._id)
-        );
-
-        setSuggestions(
-          result.filter((s) => !selectedIds.has(s._id))
-        );
+        const selectedIds = new Set(selectedStudents.map((s) => s._id));
+        setSuggestions(result.filter((student) => !selectedIds.has(student._id)));
       } catch (error) {
-        console.error('Lỗi tìm học sinh:', error);
+        console.error('Lá»—i tÃ¬m há»c sinh:', error);
         setSuggestions([]);
       }
     }, 300);
@@ -234,13 +322,9 @@ export default function StudentNotesPage() {
     return () => clearTimeout(timeout);
   }, [name, className, selectedStudents]);
 
-  // Chọn học sinh
   const handleSelectStudent = (student: StudentSuggestion) => {
     setSelectedStudents((prev) => {
-      if (prev.some((s) => s._id === student._id)) {
-        return prev;
-      }
-
+      if (prev.some((item) => item._id === student._id)) return prev;
       return [
         ...prev,
         {
@@ -255,11 +339,8 @@ export default function StudentNotesPage() {
     setSuggestions([]);
   };
 
-  // Bỏ học sinh
   const handleRemoveStudent = (id: string) => {
-    setSelectedStudents((prev) =>
-      prev.filter((s) => s._id !== id)
-    );
+    setSelectedStudents((prev) => prev.filter((student) => student._id !== id));
   };
 
   // ==============================
@@ -268,16 +349,10 @@ export default function StudentNotesPage() {
 
   const handleTemplateChange = (id: string) => {
     setSelectedTemplate(id);
-
     if (!id) return;
 
-    const template = templates.find((t) => t._id === id);
-
-    if (template) {
-      // Sao chép nội dung mẫu vào ô nhập.
-      // Người dùng có thể sửa mà không ảnh hưởng mẫu gốc.
-      setNote(template.content);
-    }
+    const template = templates.find((item) => item._id === id);
+    if (template) setNote(template.content);
   };
 
   // ==============================
@@ -286,25 +361,40 @@ export default function StudentNotesPage() {
 
   const handleSaveNote = async () => {
     if (selectedStudents.length === 0) {
-      showMessage('Vui lòng chọn ít nhất một học sinh', 'error');
+      showMessage('Vui lÃ²ng chá»n Ã­t nháº¥t má»™t há»c sinh', 'error');
       return;
     }
 
     if (!note.trim()) {
-      showMessage('Vui lòng nhập nội dung ghi chú', 'error');
+      showMessage('Vui lÃ²ng nháº­p ná»™i dung ghi chÃº', 'error');
+      return;
+    }
+
+    if (!selectedWeekInfo) {
+      showMessage('Vui lÃ²ng chá»n tuáº§n há»c', 'error');
+      return;
+    }
+
+    const weekStart = selectedWeekInfo.startDate.slice(0, 10);
+    const weekEnd = selectedWeekInfo.endDate.slice(0, 10);
+
+    if (noteDate < weekStart || noteDate > weekEnd) {
+      showMessage('NgÃ y ghi nháº­n khÃ´ng thuá»™c tuáº§n Ä‘ang chá»n', 'error');
       return;
     }
 
     try {
       setSaving(true);
 
-      await api.post('/api/student-notes', {
-        studentIds: selectedStudents.map((s) => s._id),
+      await api.post('/api/student-notes-weekly', {
+        studentIds: selectedStudents.map((student) => student._id),
         note: note.trim(),
+        date: noteDate,
+        academicYear: selectedWeekInfo.academicYear,
+        weekNumber: Number(selectedWeekInfo.weekNumber),
       });
 
-      showMessage('Đã lưu ghi nhận thành công');
-
+      showMessage('ÄÃ£ lÆ°u ghi nháº­n thÃ nh cÃ´ng');
       setSelectedStudents([]);
       setName('');
       setNote('');
@@ -313,10 +403,9 @@ export default function StudentNotesPage() {
 
       await fetchNotes();
     } catch (error: any) {
-      console.error('Lỗi lưu ghi chú:', error);
-
+      console.error('Lá»—i lÆ°u ghi chÃº:', error);
       showMessage(
-        error.response?.data?.message || 'Không thể lưu ghi chú',
+        error.response?.data?.message || 'KhÃ´ng thá»ƒ lÆ°u ghi chÃº',
         'error'
       );
     } finally {
@@ -325,63 +414,74 @@ export default function StudentNotesPage() {
   };
 
   // ==============================
-  // EDIT NOTE
+  // EDIT / DELETE ONE ENTRY
   // ==============================
 
-  const handleOpenEdit = (item: StudentNote) => {
+  const handleOpenEdit = (item: StudentNote, entry: NoteEntry) => {
     setEditingNote(item);
-    setEditText(item.note);
+    setEditingEntryId(entry._id);
+    setEditText(entry.content);
+    setEditDate(entry.date.slice(0, 10));
   };
 
   const handleUpdateNote = async () => {
-    if (!editingNote) return;
+    if (!editingNote || !editingEntryId) return;
 
     if (!editText.trim()) {
-      showMessage('Nội dung ghi chú không được để trống', 'error');
+      showMessage('Ná»™i dung ghi chÃº khÃ´ng Ä‘Æ°á»£c Ä‘á»ƒ trá»‘ng', 'error');
+      return;
+    }
+
+    if (!selectedWeekInfo) {
+      showMessage('KhÃ´ng tÃ¬m tháº¥y thÃ´ng tin tuáº§n há»c', 'error');
+      return;
+    }
+
+    const weekStart = selectedWeekInfo.startDate.slice(0, 10);
+    const weekEnd = selectedWeekInfo.endDate.slice(0, 10);
+
+    if (editDate < weekStart || editDate > weekEnd) {
+      showMessage('NgÃ y ghi nháº­n khÃ´ng thuá»™c tuáº§n Ä‘ang chá»n', 'error');
       return;
     }
 
     try {
-      await api.put(`/api/student-notes/${editingNote._id}`, {
-        studentIds: editingNote.students.map((s) =>
-          String(s.studentId)
-        ),
-        note: editText.trim(),
-      });
+      await api.put(
+        `/api/student-notes-weekly/${editingNote._id}/entries/${editingEntryId}`,
+        {
+          note: editText.trim(),
+          date: editDate,
+        }
+      );
 
-      showMessage('Đã cập nhật ghi chú');
+      showMessage('ÄÃ£ cáº­p nháº­t ghi chÃº');
       setEditingNote(null);
-
+      setEditingEntryId('');
       await fetchNotes();
     } catch (error: any) {
-      console.error('Lỗi cập nhật:', error);
-
+      console.error('Lá»—i cáº­p nháº­t ghi chÃº:', error);
       showMessage(
-        error.response?.data?.message || 'Không thể cập nhật',
+        error.response?.data?.message || 'KhÃ´ng thá»ƒ cáº­p nháº­t ghi chÃº',
         'error'
       );
     }
   };
 
-  // ==============================
-  // DELETE NOTE
-  // ==============================
-
-  const handleDeleteNote = async (id: string) => {
+  const handleDeleteNote = async (weeklyId: string, entryId: string) => {
     const confirmed = window.confirm(
-      'Bạn có chắc chắn muốn xóa nội dung ghi nhận này?'
+      'Báº¡n cÃ³ cháº¯c cháº¯n muá»‘n xÃ³a ná»™i dung ghi nháº­n nÃ y?'
     );
-
     if (!confirmed) return;
 
     try {
-      await api.delete(`/api/student-notes/${id}`);
-
-      showMessage('Đã xóa ghi nhận');
+      await api.delete(
+        `/api/student-notes-weekly/${weeklyId}/entries/${entryId}`
+      );
+      showMessage('ÄÃ£ xÃ³a ghi nháº­n');
       await fetchNotes();
     } catch (error) {
-      console.error('Lỗi xóa:', error);
-      showMessage('Không thể xóa ghi nhận', 'error');
+      console.error('Lá»—i xÃ³a ghi chÃº:', error);
+      showMessage('KhÃ´ng thá»ƒ xÃ³a ghi chÃº', 'error');
     }
   };
 
@@ -403,7 +503,7 @@ export default function StudentNotesPage() {
 
   const handleSaveTemplate = async () => {
     if (!templateDraft.trim()) {
-      showMessage('Vui lòng nhập nội dung mẫu', 'error');
+      showMessage('Vui lÃ²ng nháº­p ná»™i dung máº«u', 'error');
       return;
     }
 
@@ -411,32 +511,25 @@ export default function StudentNotesPage() {
       setTemplateSaving(true);
 
       if (templateEditId) {
-        await api.put(
-          `/api/student-note-templates/${templateEditId}`,
-          {
-            content: templateDraft.trim(),
-          }
-        );
-
-        showMessage('Đã cập nhật nội dung mẫu');
+        await api.put(`/api/student-note-templates/${templateEditId}`, {
+          content: templateDraft.trim(),
+        });
+        showMessage('ÄÃ£ cáº­p nháº­t ná»™i dung máº«u');
       } else {
         await api.post('/api/student-note-templates', {
           content: templateDraft.trim(),
         });
-
-        showMessage('Đã thêm nội dung mẫu');
+        showMessage('ÄÃ£ thÃªm ná»™i dung máº«u');
       }
 
       setTemplateDialogOpen(false);
       setTemplateDraft('');
       setTemplateEditId('');
-
       await fetchTemplates();
     } catch (error: any) {
-      console.error('Lỗi lưu mẫu:', error);
-
+      console.error('Lá»—i lÆ°u máº«u:', error);
       showMessage(
-        error.response?.data?.message || 'Không thể lưu mẫu',
+        error.response?.data?.message || 'KhÃ´ng thá»ƒ lÆ°u máº«u',
         'error'
       );
     } finally {
@@ -444,133 +537,117 @@ export default function StudentNotesPage() {
     }
   };
 
-  const handleToggleTemplate = async (
-    template: StudentNoteTemplate
-  ) => {
+  const handleToggleTemplate = async (template: StudentNoteTemplate) => {
     try {
-      await api.put(
-        `/api/student-note-templates/${template._id}`,
-        {
-          active: !template.active,
-        }
-      );
+      await api.put(`/api/student-note-templates/${template._id}`, {
+        active: !template.active,
+      });
 
       showMessage(
-        template.active
-          ? 'Đã tắt nội dung mẫu'
-          : 'Đã bật nội dung mẫu'
+        template.active ? 'ÄÃ£ táº¯t ná»™i dung máº«u' : 'ÄÃ£ báº­t ná»™i dung máº«u'
       );
-
       await fetchTemplates();
     } catch (error) {
-      console.error('Lỗi thay đổi trạng thái:', error);
-      showMessage('Không thể thay đổi trạng thái mẫu', 'error');
+      console.error('Lá»—i thay Ä‘á»•i tráº¡ng thÃ¡i:', error);
+      showMessage('KhÃ´ng thá»ƒ thay Ä‘á»•i tráº¡ng thÃ¡i máº«u', 'error');
     }
   };
 
   const handleDeleteTemplate = async (id: string) => {
-    const confirmed = window.confirm(
-      'Bạn có chắc chắn muốn xóa ghi chú mẫu này?'
-    );
-
+    const confirmed = window.confirm('Báº¡n cÃ³ cháº¯c cháº¯n muá»‘n xÃ³a ghi chÃº máº«u nÃ y?');
     if (!confirmed) return;
 
     try {
       await api.delete(`/api/student-note-templates/${id}`);
-
-      showMessage('Đã xóa nội dung mẫu');
+      showMessage('ÄÃ£ xÃ³a ná»™i dung máº«u');
       await fetchTemplates();
     } catch (error) {
-      console.error('Lỗi xóa mẫu:', error);
-      showMessage('Không thể xóa nội dung mẫu', 'error');
+      console.error('Lá»—i xÃ³a máº«u:', error);
+      showMessage('KhÃ´ng thá»ƒ xÃ³a ghi chÃº máº«u', 'error');
     }
   };
 
   // ==============================
-  // EXPORT EXCEL
+  // FILTER / EXPORT
   // ==============================
+
+  const filteredNotes = useMemo(() => {
+    const keyword = recordSearch.trim().toLowerCase();
+
+    return notes
+      .filter((student) => {
+        if (!keyword) return true;
+
+        return (
+          student.studentName.toLowerCase().includes(keyword) ||
+          student.className.toLowerCase().includes(keyword) ||
+          student.entries.some((entry) =>
+            entry.content.toLowerCase().includes(keyword)
+          )
+        );
+      })
+      .filter((student) => student.entries.length > 0)
+      .sort((a, b) => {
+        const classCompare = a.className.localeCompare(b.className, 'vi');
+        return classCompare || a.studentName.localeCompare(b.studentName, 'vi');
+      });
+  }, [notes, recordSearch]);
+
+  const totalEntries = filteredNotes.reduce(
+    (total, student) => total + student.entries.length,
+    0
+  );
 
   const handleExportExcel = () => {
     if (filteredNotes.length === 0) {
-      showMessage('Không có dữ liệu để xuất Excel', 'error');
+      showMessage('KhÃ´ng cÃ³ dá»¯ liá»‡u Ä‘á»ƒ xuáº¥t Excel', 'error');
       return;
     }
 
-    const rows: Record<string, any>[] = [];
+    const rows: Record<string, string | number>[] = [];
 
-    filteredNotes.forEach((item) => {
-      item.students.forEach((student) => {
-        rows.push({
-          'STT': rows.length + 1,
-          'Họ tên học sinh': student.studentName,
-          'Lớp': student.className,
-          'Nội dung ghi chú': item.note,
-          'Ngày ghi nhận': new Date(
-            item.createdAt
-          ).toLocaleDateString('vi-VN'),
-        });
+    filteredNotes.forEach((student, index) => {
+      const row: Record<string, string | number> = {
+        STT: index + 1,
+        'Há» tÃªn há»c sinh': student.studentName,
+        Lá»›p: student.className,
+      };
+
+      weekDays.forEach((day) => {
+        row[`${day.label} (${formatDate(day.date)})`] = student.entries
+          .filter((entry) => entry.date.slice(0, 10) === day.date)
+          .map((entry) => entry.content)
+          .join('\n');
       });
+
+      rows.push(row);
     });
 
     const worksheet = XLSX.utils.json_to_sheet(rows);
-
     worksheet['!cols'] = [
       { wch: 8 },
       { wch: 30 },
       { wch: 12 },
-      { wch: 60 },
-      { wch: 18 },
+      ...weekDays.map(() => ({ wch: 38 })),
     ];
 
     const workbook = XLSX.utils.book_new();
-
-    XLSX.utils.book_append_sheet(
-      workbook,
-      worksheet,
-      'Ghi chú học sinh'
-    );
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Ghi chÃº tuáº§n');
 
     XLSX.writeFile(
       workbook,
-      `Ghi_chu_hoc_sinh_${new Date()
-        .toISOString()
-        .slice(0, 10)}.xlsx`
+      `Ghi_chu_tuan_${selectedWeekInfo?.weekNumber ?? 'NA'}.xlsx`
     );
 
-    showMessage('Đã xuất file Excel');
+    showMessage('ÄÃ£ xuáº¥t file Excel');
   };
-
-  // ==============================
-  // FILTER RECORDS
-  // ==============================
-
-  const filteredNotes = notes.filter((item) => {
-    const keyword = recordSearch.trim().toLowerCase();
-
-    if (!keyword) return true;
-
-    return (
-      item.note.toLowerCase().includes(keyword) ||
-      item.students.some(
-        (s) =>
-          s.studentName.toLowerCase().includes(keyword) ||
-          s.className.toLowerCase().includes(keyword)
-      )
-    );
-  });
-
-  const totalStudents = filteredNotes.reduce(
-    (total, item) => total + item.students.length,
-    0
-  );
 
   // ==============================
   // RENDER
   // ==============================
 
   return (
-    <Box sx={{ width: '100%', maxWidth: 1200, mx: 'auto', pb: 5 }}>
-
+    <Box sx={{ width: '100%', maxWidth: 1500, mx: 'auto', pb: 5 }}>
       {/* HEADER */}
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
@@ -582,11 +659,10 @@ export default function StudentNotesPage() {
         <Box>
           <Typography variant="h5" fontWeight="bold">
             <Notes sx={{ verticalAlign: 'middle', mr: 1 }} />
-            Ghi nhận học sinh
+            Ghi nháº­n há»c sinh
           </Typography>
-
           <Typography color="text.secondary" variant="body2">
-            Ghi chú và theo dõi học sinh, độc lập với hồ sơ vi phạm.
+            Theo dÃµi ghi nháº­n theo tá»«ng tuáº§n há»c; dá»¯ liá»‡u cÃ¡c tuáº§n Ä‘Æ°á»£c lÆ°u riÃªng.
           </Typography>
         </Box>
 
@@ -595,64 +671,46 @@ export default function StudentNotesPage() {
           startIcon={<Settings />}
           onClick={handleOpenTemplateDialog}
         >
-          Quản lý ghi chú mẫu
+          Quáº£n lÃ½ ghi chÃº máº«u
         </Button>
       </Stack>
 
-      {/* ==============================
-          CREATE NOTE
-      ============================== */}
-
+      {/* CREATE NOTE */}
       <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3 }} elevation={2}>
         <Typography variant="h6" fontWeight="bold" gutterBottom>
-          1. Tạo ghi nhận mới
+          1. Táº¡o ghi nháº­n má»›i
         </Typography>
-
         <Divider sx={{ mb: 2 }} />
 
         <Stack spacing={2}>
-
-          {/* CLASS FILTER */}
           <TextField
             select
-            label="Lọc theo lớp"
+            label="Lá»c theo lá»›p"
             value={className}
-            onChange={(e) => setClassName(e.target.value)}
+            onChange={(event) => setClassName(event.target.value)}
             fullWidth
           >
-            <MenuItem value="">Tất cả các lớp</MenuItem>
-
+            <MenuItem value="">Táº¥t cáº£ cÃ¡c lá»›p</MenuItem>
             {classOptions.map((cls) => (
               <MenuItem key={cls._id} value={cls.className}>
-                {cls.className}
-                {cls.teacher ? ` — ${cls.teacher}` : ''}
+                {cls.className}{cls.teacher ? ` â€” ${cls.teacher}` : ''}
               </MenuItem>
             ))}
           </TextField>
 
-          {/* SEARCH STUDENT */}
           <TextField
-            label="Tìm học sinh theo tên"
-            placeholder="Nhập tên học sinh..."
+            label="TÃ¬m há»c sinh theo tÃªn"
+            placeholder="Nháº­p tÃªn há»c sinh..."
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(event) => setName(event.target.value)}
             fullWidth
             InputProps={{
-              startAdornment: (
-                <Search sx={{ mr: 1, color: 'action.active' }} />
-              ),
+              startAdornment: <Search sx={{ mr: 1, color: 'action.active' }} />,
             }}
           />
 
-          {/* SUGGESTIONS */}
           {suggestions.length > 0 && (
-            <Paper
-              variant="outlined"
-              sx={{
-                maxHeight: 240,
-                overflowY: 'auto',
-              }}
-            >
+            <Paper variant="outlined" sx={{ maxHeight: 240, overflowY: 'auto' }}>
               {suggestions.map((student) => (
                 <Box
                   key={student._id}
@@ -663,46 +721,34 @@ export default function StudentNotesPage() {
                     cursor: 'pointer',
                     borderBottom: '1px solid',
                     borderColor: 'divider',
-                    '&:hover': {
-                      bgcolor: 'action.hover',
-                    },
+                    '&:hover': { bgcolor: 'action.hover' },
                   }}
                 >
-                  <Typography fontWeight="medium">
-                    {student.name}
-                  </Typography>
-
+                  <Typography fontWeight="medium">{student.name}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    Lớp: {student.className}
+                    Lá»›p: {student.className}
                   </Typography>
                 </Box>
               ))}
             </Paper>
           )}
 
-          {/* SELECTED STUDENTS */}
           <Box>
             <Typography fontWeight="bold" mb={1}>
-              Học sinh đã chọn ({selectedStudents.length})
+              Há»c sinh Ä‘Ã£ chá»n ({selectedStudents.length})
             </Typography>
 
             {selectedStudents.length === 0 ? (
               <Typography color="text.secondary" variant="body2">
-                Chưa chọn học sinh.
+                ChÆ°a chá»n há»c sinh.
               </Typography>
             ) : (
-              <Stack
-                direction="row"
-                flexWrap="wrap"
-                gap={1}
-              >
+              <Stack direction="row" flexWrap="wrap" gap={1}>
                 {selectedStudents.map((student) => (
                   <Chip
                     key={student._id}
                     label={`${student.name} (${student.className})`}
-                    onDelete={() =>
-                      handleRemoveStudent(student._id)
-                    }
+                    onDelete={() => handleRemoveStudent(student._id)}
                     color="primary"
                     variant="outlined"
                   />
@@ -717,44 +763,48 @@ export default function StudentNotesPage() {
                 sx={{ mt: 1 }}
                 onClick={() => setSelectedStudents([])}
               >
-                Xóa tất cả học sinh đã chọn
+                XÃ³a táº¥t cáº£ há»c sinh Ä‘Ã£ chá»n
               </Button>
             )}
           </Box>
 
           <Divider />
 
-          {/* TEMPLATE SELECT */}
           <TextField
             select
-            label="Chọn nội dung ghi chú mẫu (không bắt buộc)"
+            label="Chá»n ná»™i dung ghi chÃº máº«u (khÃ´ng báº¯t buá»™c)"
             value={selectedTemplate}
-            onChange={(e) => handleTemplateChange(e.target.value)}
+            onChange={(event) => handleTemplateChange(event.target.value)}
             fullWidth
           >
-            <MenuItem value="">
-              -- Nhập nội dung thủ công --
-            </MenuItem>
-
-            {templates
-              .filter((t) => t.active)
-              .map((template) => (
-                <MenuItem
-                  key={template._id}
-                  value={template._id}
-                >
-                  {template.content}
-                </MenuItem>
-              ))}
+            <MenuItem value="">-- Nháº­p ná»™i dung thá»§ cÃ´ng --</MenuItem>
+            {templates.filter((item) => item.active).map((template) => (
+              <MenuItem key={template._id} value={template._id}>
+                {template.content}
+              </MenuItem>
+            ))}
           </TextField>
 
-          {/* NOTE CONTENT */}
           <TextField
-            label="Nội dung ghi chú"
-            placeholder="Nhập nội dung cần ghi nhận..."
+            label="NgÃ y ghi nháº­n"
+            type="date"
+            value={noteDate}
+            onChange={(event) => setNoteDate(event.target.value)}
+            fullWidth
+            InputLabelProps={{ shrink: true }}
+            helperText={
+              selectedWeekInfo
+                ? `Tuáº§n ${selectedWeekInfo.weekNumber}: ${formatDate(selectedWeekInfo.startDate)} â€“ ${formatDate(selectedWeekInfo.endDate)}`
+                : 'Chá»n tuáº§n há»c trÆ°á»›c khi ghi nháº­n'
+            }
+          />
+
+          <TextField
+            label="Ná»™i dung ghi chÃº"
+            placeholder="Nháº­p ná»™i dung cáº§n ghi nháº­n..."
             value={note}
-            onChange={(e) => {
-              setNote(e.target.value);
+            onChange={(event) => {
+              setNote(event.target.value);
               setSelectedTemplate('');
             }}
             fullWidth
@@ -764,11 +814,9 @@ export default function StudentNotesPage() {
           />
 
           <Typography variant="caption" color="text.secondary">
-            Bạn có thể sửa nội dung sau khi chọn mẫu. Việc chỉnh sửa
-            không làm thay đổi nội dung mẫu đã lưu.
+            CÃ³ thá»ƒ sá»­a ná»™i dung sau khi chá»n máº«u. Viá»‡c chá»‰nh sá»­a khÃ´ng lÃ m thay Ä‘á»•i máº«u Ä‘Ã£ lÆ°u.
           </Typography>
 
-          {/* SAVE */}
           <Button
             variant="contained"
             size="large"
@@ -776,20 +824,17 @@ export default function StudentNotesPage() {
             onClick={handleSaveNote}
             disabled={
               saving ||
+              !selectedWeekInfo ||
               selectedStudents.length === 0 ||
               !note.trim()
             }
           >
-            {saving ? 'Đang lưu...' : 'Lưu ghi nhận'}
+            {saving ? 'Äang lÆ°u...' : 'LÆ°u ghi nháº­n'}
           </Button>
-
         </Stack>
       </Paper>
 
-      {/* ==============================
-          NOTE LIST
-      ============================== */}
-
+      {/* WEEKLY TABLE */}
       <Paper sx={{ p: { xs: 2, sm: 3 } }} elevation={2}>
         <Stack
           direction={{ xs: 'column', sm: 'row' }}
@@ -800,11 +845,11 @@ export default function StudentNotesPage() {
         >
           <Box>
             <Typography variant="h6" fontWeight="bold">
-              2. Danh sách ghi nhận
+              2. Báº£ng ghi nháº­n theo tuáº§n
             </Typography>
-
             <Typography variant="body2" color="text.secondary">
-              {filteredNotes.length} lần ghi nhận · {totalStudents} lượt học sinh
+              {filteredNotes.length} há»c sinh Â· {totalEntries} ná»™i dung ghi nháº­n
+              {currentWeek ? ` Â· Tuáº§n hiá»‡n táº¡i: ${currentWeek}` : ''}
             </Typography>
           </Box>
 
@@ -813,94 +858,145 @@ export default function StudentNotesPage() {
             color="success"
             startIcon={<FileDownload />}
             onClick={handleExportExcel}
+            disabled={filteredNotes.length === 0}
           >
-            Xuất Excel
+            Xuáº¥t Excel
           </Button>
         </Stack>
 
         <TextField
+          select
+          label="Chá»n tuáº§n há»c"
+          value={selectedWeek === '' ? '' : String(selectedWeek)}
+          onChange={(event) => setSelectedWeek(
+            event.target.value === '' ? '' : Number(event.target.value)
+          )}
+          fullWidth
+          sx={{ mb: 2 }}
+        >
+          <MenuItem value="">-- Chá»n tuáº§n há»c --</MenuItem>
+          {academicWeeks.map((week) => (
+            <MenuItem
+              key={week._id}
+              value={String(week.weekNumber)}
+            >
+              Tuáº§n {week.weekNumber} ({formatDate(week.startDate)} â€“ {formatDate(week.endDate)})
+              {' Â· '}
+              {week.academicYear}
+            </MenuItem>
+          ))}
+        </TextField>
+
+        <TextField
           fullWidth
           size="small"
-          placeholder="Tìm theo tên học sinh, lớp hoặc nội dung..."
+          placeholder="TÃ¬m theo tÃªn há»c sinh, lá»›p hoáº·c ná»™i dung..."
           value={recordSearch}
-          onChange={(e) => setRecordSearch(e.target.value)}
+          onChange={(event) => setRecordSearch(event.target.value)}
           sx={{ mb: 2 }}
         />
 
-        {loading ? (
+        {!selectedWeekInfo ? (
+          <Typography color="text.secondary" textAlign="center" sx={{ py: 4 }}>
+            Vui lÃ²ng chá»n tuáº§n há»c Ä‘á»ƒ xem báº£ng ghi nháº­n.
+          </Typography>
+        ) : loading ? (
           <Box sx={{ textAlign: 'center', py: 4 }}>
             <CircularProgress />
           </Box>
         ) : filteredNotes.length === 0 ? (
-          <Typography
-            color="text.secondary"
-            textAlign="center"
-            sx={{ py: 4 }}
-          >
-            Chưa có dữ liệu ghi nhận.
+          <Typography color="text.secondary" textAlign="center" sx={{ py: 4 }}>
+            Tuáº§n nÃ y chÆ°a cÃ³ dá»¯ liá»‡u ghi nháº­n.
           </Typography>
         ) : (
-          <TableContainer>
-            <Table size="small">
+          <TableContainer sx={{ overflowX: 'auto' }}>
+            <Table size="small" sx={{ minWidth: 1050 }}>
               <TableHead>
                 <TableRow sx={{ bgcolor: '#eeeeee' }}>
-                  <TableCell width="55px">STT</TableCell>
-                  <TableCell>Học sinh</TableCell>
-                  <TableCell>Nội dung ghi chú</TableCell>
-                  <TableCell width="115px">Ngày ghi nhận</TableCell>
-                  <TableCell align="center" width="105px">
-                    Thao tác
-                  </TableCell>
+                  <TableCell width={55}>STT</TableCell>
+                  <TableCell sx={{ minWidth: 190 }}>Há»c sinh / Lá»›p</TableCell>
+                  {weekDays.map((day) => (
+                    <TableCell key={day.date} sx={{ minWidth: 175 }}>
+                      <Typography fontWeight="bold">{day.label}</Typography>
+                      <Typography variant="caption" color="text.secondary">
+                        {formatDate(day.date)}
+                      </Typography>
+                    </TableCell>
+                  ))}
                 </TableRow>
               </TableHead>
 
               <TableBody>
-                {filteredNotes.map((item, index) => (
-                  <TableRow key={item._id} hover>
+                {filteredNotes.map((student, index) => (
+                  <TableRow key={student._id} hover>
                     <TableCell>{index + 1}</TableCell>
 
                     <TableCell>
-                      <Stack spacing={0.5}>
-                        {item.students.map((student, i) => (
-                          <Typography
-                            key={`${student.studentId}-${i}`}
-                            variant="body2"
-                          >
-                            <strong>{student.studentName}</strong>
-                            {' — '}
-                            {student.className}
-                          </Typography>
-                        ))}
-                      </Stack>
+                      <Typography fontWeight="bold">
+                        {student.studentName}
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {student.className}
+                      </Typography>
                     </TableCell>
 
-                    <TableCell sx={{ minWidth: 180, whiteSpace: 'pre-wrap' }}>
-                      {item.note}
-                    </TableCell>
+                    {weekDays.map((day) => {
+                      const dayEntries = student.entries.filter(
+                        (entry) => entry.date.slice(0, 10) === day.date
+                      );
 
-                    <TableCell>
-                      {new Date(item.createdAt).toLocaleDateString('vi-VN')}
-                    </TableCell>
+                      return (
+                        <TableCell
+                          key={day.date}
+                          sx={{ verticalAlign: 'top', whiteSpace: 'pre-wrap' }}
+                        >
+                          {dayEntries.length === 0 ? (
+                            <Typography color="text.disabled">â€”</Typography>
+                          ) : (
+                            <Stack spacing={1}>
+                              {dayEntries.map((entry) => (
+                                <Box
+                                  key={entry._id}
+                                  sx={{
+                                    p: 1,
+                                    borderRadius: 1,
+                                    bgcolor: 'action.hover',
+                                    border: '1px solid',
+                                    borderColor: 'divider',
+                                  }}
+                                >
+                                  <Typography
+                                    variant="body2"
+                                    sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                                  >
+                                    {entry.content}
+                                  </Typography>
 
-                    <TableCell align="center">
-                      <IconButton
-                        color="primary"
-                        size="small"
-                        title="Chỉnh sửa"
-                        onClick={() => handleOpenEdit(item)}
-                      >
-                        <Edit />
-                      </IconButton>
-
-                      <IconButton
-                        color="error"
-                        size="small"
-                        title="Xóa"
-                        onClick={() => handleDeleteNote(item._id)}
-                      >
-                        <Delete />
-                      </IconButton>
-                    </TableCell>
+                                  <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
+                                    <IconButton
+                                      color="primary"
+                                      size="small"
+                                      title="Chá»‰nh sá»­a"
+                                      onClick={() => handleOpenEdit(student, entry)}
+                                    >
+                                      <Edit fontSize="small" />
+                                    </IconButton>
+                                    <IconButton
+                                      color="error"
+                                      size="small"
+                                      title="XÃ³a"
+                                      onClick={() => handleDeleteNote(student._id, entry._id)}
+                                    >
+                                      <Delete fontSize="small" />
+                                    </IconButton>
+                                  </Stack>
+                                </Box>
+                              ))}
+                            </Stack>
+                          )}
+                        </TableCell>
+                      );
+                    })}
                   </TableRow>
                 ))}
               </TableBody>
@@ -909,35 +1005,34 @@ export default function StudentNotesPage() {
         )}
       </Paper>
 
-      {/* ==============================
-          EDIT NOTE DIALOG
-      ============================== */}
-
+      {/* EDIT ENTRY DIALOG */}
       <Dialog
         open={Boolean(editingNote)}
         onClose={() => setEditingNote(null)}
         fullWidth
         maxWidth="sm"
       >
-        <DialogTitle>Chỉnh sửa ghi nhận</DialogTitle>
-
+        <DialogTitle>Chá»‰nh sá»­a ghi nháº­n</DialogTitle>
         <DialogContent>
           {editingNote && (
             <Stack spacing={2} sx={{ mt: 1 }}>
               <Typography fontWeight="bold">
-                Học sinh được ghi nhận:
+                {editingNote.studentName} â€” {editingNote.className}
               </Typography>
 
-              {editingNote.students.map((student, index) => (
-                <Typography variant="body2" key={index}>
-                  {student.studentName} — {student.className}
-                </Typography>
-              ))}
+              <TextField
+                label="NgÃ y ghi nháº­n"
+                type="date"
+                value={editDate}
+                onChange={(event) => setEditDate(event.target.value)}
+                fullWidth
+                InputLabelProps={{ shrink: true }}
+              />
 
               <TextField
-                label="Nội dung ghi chú"
+                label="Ná»™i dung ghi chÃº"
                 value={editText}
-                onChange={(e) => setEditText(e.target.value)}
+                onChange={(event) => setEditText(event.target.value)}
                 multiline
                 minRows={4}
                 fullWidth
@@ -945,26 +1040,19 @@ export default function StudentNotesPage() {
             </Stack>
           )}
         </DialogContent>
-
         <DialogActions>
-          <Button onClick={() => setEditingNote(null)}>
-            Hủy
-          </Button>
-
+          <Button onClick={() => setEditingNote(null)}>Há»§y</Button>
           <Button
             variant="contained"
             onClick={handleUpdateNote}
-            disabled={!editText.trim()}
+            disabled={!editText.trim() || !editDate}
           >
-            Lưu thay đổi
+            LÆ°u thay Ä‘á»•i
           </Button>
         </DialogActions>
       </Dialog>
 
-      {/* ==============================
-          TEMPLATE MANAGEMENT DIALOG
-      ============================== */}
-
+      {/* TEMPLATE MANAGEMENT DIALOG */}
       <Dialog
         open={templateDialogOpen}
         onClose={() => setTemplateDialogOpen(false)}
@@ -972,13 +1060,8 @@ export default function StudentNotesPage() {
         maxWidth="md"
       >
         <DialogTitle>
-          <Stack
-            direction="row"
-            justifyContent="space-between"
-            alignItems="center"
-          >
-            Quản lý nội dung ghi chú mẫu
-
+          <Stack direction="row" justifyContent="space-between" alignItems="center">
+            Quáº£n lÃ½ ná»™i dung ghi chÃº máº«u
             <IconButton onClick={() => setTemplateDialogOpen(false)}>
               <Close />
             </IconButton>
@@ -986,29 +1069,22 @@ export default function StudentNotesPage() {
         </DialogTitle>
 
         <DialogContent>
-          <Paper
-            variant="outlined"
-            sx={{ p: 2, mb: 3, bgcolor: '#fafafa' }}
-          >
+          <Paper variant="outlined" sx={{ p: 2, mb: 3, bgcolor: '#fafafa' }}>
             <Typography fontWeight="bold" mb={2}>
-              {templateEditId ? 'Chỉnh sửa nội dung mẫu' : 'Thêm nội dung mẫu'}
+              {templateEditId ? 'Chá»‰nh sá»­a ná»™i dung máº«u' : 'ThÃªm ná»™i dung máº«u'}
             </Typography>
 
             <TextField
               fullWidth
               multiline
               minRows={2}
-              label="Nội dung mẫu"
-              placeholder="Nhập nội dung ghi chú mẫu..."
+              label="Ná»™i dung máº«u"
+              placeholder="Nháº­p ná»™i dung ghi chÃº máº«u..."
               value={templateDraft}
-              onChange={(e) => setTemplateDraft(e.target.value)}
+              onChange={(event) => setTemplateDraft(event.target.value)}
             />
 
-            <Stack
-              direction="row"
-              spacing={1}
-              sx={{ mt: 2 }}
-            >
+            <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
               <Button
                 variant="contained"
                 startIcon={templateEditId ? <Save /> : <Add />}
@@ -1016,10 +1092,10 @@ export default function StudentNotesPage() {
                 disabled={templateSaving || !templateDraft.trim()}
               >
                 {templateSaving
-                  ? 'Đang lưu...'
+                  ? 'Äang lÆ°u...'
                   : templateEditId
-                    ? 'Cập nhật'
-                    : 'Thêm nội dung'}
+                    ? 'Cáº­p nháº­t'
+                    : 'ThÃªm ná»™i dung'}
               </Button>
 
               {templateEditId && (
@@ -1029,47 +1105,42 @@ export default function StudentNotesPage() {
                     setTemplateDraft('');
                   }}
                 >
-                  Hủy sửa
+                  Há»§y sá»­a
                 </Button>
               )}
             </Stack>
           </Paper>
 
           <Typography fontWeight="bold" mb={1}>
-            Danh sách nội dung mẫu
+            Danh sÃ¡ch ná»™i dung máº«u
           </Typography>
 
           {templates.length === 0 ? (
             <Typography color="text.secondary">
-              Chưa có nội dung mẫu.
+              ChÆ°a cÃ³ ná»™i dung máº«u.
             </Typography>
           ) : (
             <TableContainer>
               <Table size="small">
                 <TableHead>
                   <TableRow>
-                    <TableCell>Nội dung</TableCell>
-                    <TableCell align="center">Sử dụng</TableCell>
-                    <TableCell align="center">Thao tác</TableCell>
+                    <TableCell>Ná»™i dung</TableCell>
+                    <TableCell align="center">Sá»­ dá»¥ng</TableCell>
+                    <TableCell align="center">Thao tÃ¡c</TableCell>
                   </TableRow>
                 </TableHead>
-
                 <TableBody>
                   {templates.map((template) => (
                     <TableRow key={template._id}>
                       <TableCell sx={{ whiteSpace: 'pre-wrap' }}>
                         {template.content}
                       </TableCell>
-
                       <TableCell align="center">
                         <Switch
                           checked={template.active}
-                          onChange={() =>
-                            handleToggleTemplate(template)
-                          }
+                          onChange={() => handleToggleTemplate(template)}
                         />
                       </TableCell>
-
                       <TableCell align="center">
                         <IconButton
                           color="primary"
@@ -1077,12 +1148,9 @@ export default function StudentNotesPage() {
                         >
                           <Edit />
                         </IconButton>
-
                         <IconButton
                           color="error"
-                          onClick={() =>
-                            handleDeleteTemplate(template._id)
-                          }
+                          onClick={() => handleDeleteTemplate(template._id)}
                         >
                           <Delete />
                         </IconButton>
@@ -1096,9 +1164,7 @@ export default function StudentNotesPage() {
         </DialogContent>
 
         <DialogActions>
-          <Button onClick={() => setTemplateDialogOpen(false)}>
-            Đóng
-          </Button>
+          <Button onClick={() => setTemplateDialogOpen(false)}>ÄÃ³ng</Button>
         </DialogActions>
       </Dialog>
 
@@ -1107,10 +1173,7 @@ export default function StudentNotesPage() {
         open={snackbarOpen}
         autoHideDuration={3500}
         onClose={() => setSnackbarOpen(false)}
-        anchorOrigin={{
-          vertical: 'bottom',
-          horizontal: 'center',
-        }}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
       >
         <Alert
           onClose={() => setSnackbarOpen(false)}
@@ -1120,7 +1183,6 @@ export default function StudentNotesPage() {
           {message}
         </Alert>
       </Snackbar>
-
     </Box>
   );
 }
