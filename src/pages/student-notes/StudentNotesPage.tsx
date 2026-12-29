@@ -93,6 +93,12 @@ interface StudentNoteTemplate {
   _id: string;
   content: string;
   active: boolean;
+  ruleId?: string | null;
+  ruleCode?: string;
+  groupCode?: string;
+  groupName?: string;
+  ruleTitle?: string;
+  rulePoint?: number;
 }
 
 interface RuleOption {
@@ -188,8 +194,6 @@ export default function StudentNotesPage() {
   const [notes, setNotes] = useState<StudentNote[]>([]);
   const [templates, setTemplates] = useState<StudentNoteTemplate[]>([]);
   const [rules, setRules] = useState<RuleOption[]>([]);
-  // Liên kết quy tắc là tùy chọn riêng của từng lần ghi nhận.
-  const [selectedRuleId, setSelectedRuleId] = useState('');
 
   // Trạng thái tải/lưu
   const [loading, setLoading] = useState(false);
@@ -209,6 +213,7 @@ export default function StudentNotesPage() {
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [templateEditId, setTemplateEditId] = useState('');
   const [templateDraft, setTemplateDraft] = useState('');
+  const [templateRuleId, setTemplateRuleId] = useState('');
   const [templateSaving, setTemplateSaving] = useState(false);
 
   // Thông báo
@@ -445,10 +450,8 @@ export default function StudentNotesPage() {
         date: noteDate,
         academicYear: selectedWeekInfo.academicYear,
         weekNumber: Number(selectedWeekInfo.weekNumber),
-        ...(selectedRuleId
-          ? {
-              ruleId: selectedRuleId,
-            }
+        ...(selectedTemplate
+          ? { templateId: selectedTemplate }
           : {}),
       });
 
@@ -457,7 +460,6 @@ export default function StudentNotesPage() {
       setName('');
       setNote('');
       setSelectedTemplate('');
-      setSelectedRuleId('');
       setSuggestions([]);
 
       await fetchNotes();
@@ -551,12 +553,14 @@ export default function StudentNotesPage() {
   const handleOpenTemplateDialog = () => {
     setTemplateEditId('');
     setTemplateDraft('');
+    setTemplateRuleId('');
     setTemplateDialogOpen(true);
   };
 
   const handleEditTemplate = (template: StudentNoteTemplate) => {
     setTemplateEditId(template._id);
     setTemplateDraft(template.content);
+    setTemplateRuleId(template.ruleId || '');
     setTemplateDialogOpen(true);
   };
 
@@ -572,11 +576,13 @@ export default function StudentNotesPage() {
       if (templateEditId) {
         await api.put(`/api/student-note-templates/${templateEditId}`, {
           content: templateDraft.trim(),
+          ruleId: templateRuleId || null,
         });
         showMessage('Đã cập nhật nội dung mẫu');
       } else {
         await api.post('/api/student-note-templates', {
           content: templateDraft.trim(),
+          ruleId: templateRuleId || null,
         });
         showMessage('Đã thêm nội dung mẫu');
       }
@@ -584,6 +590,7 @@ export default function StudentNotesPage() {
       setTemplateDialogOpen(false);
       setTemplateDraft('');
       setTemplateEditId('');
+      setTemplateRuleId('');
       await fetchTemplates();
     } catch (error: any) {
       console.error('Lỗi lưu mẫu:', error);
@@ -888,22 +895,6 @@ export default function StudentNotesPage() {
             ))}
           </TextField>
 
-          <TextField
-            select
-            label="Liên kết nội quy (không bắt buộc)"
-            value={selectedRuleId}
-            onChange={(event) => setSelectedRuleId(event.target.value)}
-            fullWidth
-            helperText="Để trống nếu ghi chú này không dùng để theo dõi số lần vi phạm. Việc sửa nội dung không làm mất liên kết đã chọn."
-          >
-            <MenuItem value="">-- Không liên kết nội quy --</MenuItem>
-            {rules.map((rule) => (
-              <MenuItem key={rule._id} value={rule._id}>
-                {rule.groupCode} · {rule.ruleCode} — {rule.title}
-                {typeof rule.point === 'number' ? ` (${rule.point} điểm)` : ''}
-              </MenuItem>
-            ))}
-          </TextField>
 
           <TextField
             label="Ngày ghi nhận"
@@ -925,7 +916,6 @@ export default function StudentNotesPage() {
             value={note}
             onChange={(event) => {
               setNote(event.target.value);
-              setSelectedTemplate('');
             }}
             fullWidth
             multiline
@@ -1252,6 +1242,24 @@ export default function StudentNotesPage() {
               onChange={(event) => setTemplateDraft(event.target.value)}
             />
 
+            <TextField
+              select
+              fullWidth
+              sx={{ mt: 2 }}
+              label="Liên kết nội quy (không bắt buộc)"
+              value={templateRuleId}
+              onChange={(event) => setTemplateRuleId(event.target.value)}
+              helperText="Khi chọn mẫu này để ghi chú, nội quy sẽ được tự động gắn. Để trống nếu mẫu chỉ dùng ghi chú thông thường."
+            >
+              <MenuItem value="">-- Không liên kết nội quy --</MenuItem>
+              {rules.map((rule) => (
+                <MenuItem key={rule._id} value={rule._id}>
+                  {rule.groupCode} · {rule.ruleCode} — {rule.title}
+                  {typeof rule.point === 'number' ? ` (${rule.point} điểm)` : ''}
+                </MenuItem>
+              ))}
+            </TextField>
+
             <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
               <Button
                 variant="contained"
@@ -1293,6 +1301,7 @@ export default function StudentNotesPage() {
                 <TableHead>
                   <TableRow>
                     <TableCell>Nội dung</TableCell>
+                    <TableCell>Nội quy liên kết</TableCell>
                     <TableCell align="center">Sử dụng</TableCell>
                     <TableCell align="center">Thao tác</TableCell>
                   </TableRow>
@@ -1302,6 +1311,11 @@ export default function StudentNotesPage() {
                     <TableRow key={template._id}>
                       <TableCell sx={{ whiteSpace: 'pre-wrap' }}>
                         {template.content}
+                      </TableCell>
+                      <TableCell>
+                        {template.ruleId
+                          ? `${template.groupCode || ''} · ${template.ruleCode || ''} — ${template.ruleTitle || rules.find((rule) => rule._id === template.ruleId)?.title || 'Đã liên kết nội quy'}`
+                          : <Typography variant="body2" color="text.secondary">Không liên kết</Typography>}
                       </TableCell>
                       <TableCell align="center">
                         <Switch
