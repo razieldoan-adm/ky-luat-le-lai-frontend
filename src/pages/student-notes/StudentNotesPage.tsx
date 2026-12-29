@@ -88,6 +88,16 @@ interface StudentNoteTemplate {
   active: boolean;
 }
 
+interface RuleOption {
+  _id: string;
+  ruleCode: string;
+  groupCode: string;
+  groupName?: string;
+  title: string;
+  point?: number;
+  active?: boolean;
+}
+
 interface AcademicWeek {
   _id: string;
   weekNumber: number;
@@ -157,6 +167,9 @@ export default function StudentNotesPage() {
   // Dữ liệu theo tuần
   const [notes, setNotes] = useState<StudentNote[]>([]);
   const [templates, setTemplates] = useState<StudentNoteTemplate[]>([]);
+  const [rules, setRules] = useState<RuleOption[]>([]);
+  // Liên kết quy tắc là tùy chọn riêng của từng lần ghi nhận.
+  const [selectedRuleId, setSelectedRuleId] = useState('');
 
   // Trạng thái tải/lưu
   const [loading, setLoading] = useState(false);
@@ -231,6 +244,24 @@ export default function StudentNotesPage() {
     }
   };
 
+  const fetchRules = async () => {
+    try {
+      const res = await api.get('/api/rules');
+      const payload = res.data;
+      const list = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.rules)
+          ? payload.rules
+          : Array.isArray(payload?.data)
+            ? payload.data
+            : [];
+      setRules(list.filter((rule: RuleOption) => rule.active !== false));
+    } catch (error) {
+      console.error('Lỗi lấy danh sách nội quy:', error);
+      showMessage('Không thể tải danh sách nội quy để liên kết', 'error');
+    }
+  };
+
   const fetchClasses = async () => {
     try {
       const res = await api.get('/api/classes/with-teacher');
@@ -242,6 +273,7 @@ export default function StudentNotesPage() {
 
   useEffect(() => {
     fetchTemplates();
+    fetchRules();
     fetchClasses();
   }, []);
 
@@ -256,31 +288,20 @@ export default function StudentNotesPage() {
   }, [selectedWeekInfo?._id]);
 
   // ==============================
-  // WEEK DAYS: HIỂN THỊ ĐÚNG THỨ 2 ĐẾN THỨ 6
-  // Tuần học trong dữ liệu có thể bắt đầu vào Chủ nhật.
-  // Vì vậy phải tìm ngày Thứ 2 đầu tiên trong khoảng tuần,
-  // không mặc định startDate luôn là Thứ 2.
+  // WEEK DAYS: THỨ 2 ĐẾN THỨ 6
+  // Giả định startDate của AcademicWeek là thứ Hai.
   // ==============================
 
   const weekDays = useMemo(() => {
     if (!selectedWeekInfo) return [];
 
-    const startDate = selectedWeekInfo.startDate.slice(0, 10);
-    const endDate = selectedWeekInfo.endDate.slice(0, 10);
-    const [year, month, day] = startDate.split('-').map(Number);
-    const start = new Date(year, month - 1, day);
-
-    // JavaScript: Chủ nhật = 0, Thứ 2 = 1, ..., Thứ 6 = 5.
-    const daysUntilMonday = (8 - start.getDay()) % 7;
-    const monday = addDaysToDateString(startDate, daysUntilMonday);
-
     return Array.from({ length: 5 }, (_, index) => {
-      const date = addDaysToDateString(monday, index);
+      const date = addDaysToDateString(selectedWeekInfo.startDate, index);
       return {
         date,
         label: `Thứ ${index + 2}`,
       };
-    }).filter((item) => item.date >= startDate && item.date <= endDate);
+    });
   }, [selectedWeekInfo]);
 
   // ==============================
@@ -403,6 +424,11 @@ export default function StudentNotesPage() {
         date: noteDate,
         academicYear: selectedWeekInfo.academicYear,
         weekNumber: Number(selectedWeekInfo.weekNumber),
+        ...(selectedRuleId
+          ? {
+              ruleId: selectedRuleId,
+            }
+          : {}),
       });
 
       showMessage('Đã lưu ghi nhận thành công');
@@ -410,6 +436,7 @@ export default function StudentNotesPage() {
       setName('');
       setNote('');
       setSelectedTemplate('');
+      setSelectedRuleId('');
       setSuggestions([]);
 
       await fetchNotes();
@@ -792,6 +819,23 @@ export default function StudentNotesPage() {
             {templates.filter((item) => item.active).map((template) => (
               <MenuItem key={template._id} value={template._id}>
                 {template.content}
+              </MenuItem>
+            ))}
+          </TextField>
+
+          <TextField
+            select
+            label="Liên kết nội quy (không bắt buộc)"
+            value={selectedRuleId}
+            onChange={(event) => setSelectedRuleId(event.target.value)}
+            fullWidth
+            helperText="Để trống nếu ghi chú này không dùng để theo dõi số lần vi phạm. Việc sửa nội dung không làm mất liên kết đã chọn."
+          >
+            <MenuItem value="">-- Không liên kết nội quy --</MenuItem>
+            {rules.map((rule) => (
+              <MenuItem key={rule._id} value={rule._id}>
+                {rule.groupCode} · {rule.ruleCode} — {rule.title}
+                {typeof rule.point === 'number' ? ` (${rule.point} điểm)` : ''}
               </MenuItem>
             ))}
           </TextField>
