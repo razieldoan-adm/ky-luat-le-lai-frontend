@@ -70,6 +70,13 @@ interface NoteEntry {
   date: string;
   content: string;
   createdAt?: string;
+  ruleId?: string | null;
+  ruleCode?: string;
+  groupCode?: string;
+  ruleTitle?: string;
+  rulePoint?: number;
+  violationCreated?: boolean;
+  violationId?: string | null;
 }
 
 interface StudentNote {
@@ -117,16 +124,29 @@ const getLocalDateString = (date = new Date()) => {
   return `${year}-${month}-${day}`;
 };
 
+// AcademicWeek dates may arrive as date-only strings or UTC ISO timestamps.
+// Convert timestamps to the Vietnam calendar date to prevent the UTC+7 day shift.
+const toVietnamDateString = (value: string) => {
+  if (!value) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return String(value).slice(0, 10);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(parsed);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value || '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+};
+
 const addDaysToDateString = (dateString: string, days: number) => {
-  const [year, month, day] = dateString.slice(0, 10).split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  date.setDate(date.getDate() + days);
-  return getLocalDateString(date);
+  const [year, month, day] = toVietnamDateString(dateString).split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day + days));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 };
 
 const formatDate = (dateString: string) => {
   if (!dateString) return '';
-  const [year, month, day] = dateString.slice(0, 10).split('-');
+  const [year, month, day] = toVietnamDateString(dateString).split('-');
   return `${day}/${month}/${year}`;
 };
 
@@ -174,6 +194,7 @@ export default function StudentNotesPage() {
   // Trạng thái tải/lưu
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [convertingRuleKey, setConvertingRuleKey] = useState('');
 
   // Tìm kiếm trong bảng
   const [recordSearch, setRecordSearch] = useState('');
@@ -407,8 +428,8 @@ export default function StudentNotesPage() {
       return;
     }
 
-    const weekStart = selectedWeekInfo.startDate.slice(0, 10);
-    const weekEnd = selectedWeekInfo.endDate.slice(0, 10);
+    const weekStart = toVietnamDateString(selectedWeekInfo.startDate);
+    const weekEnd = toVietnamDateString(selectedWeekInfo.endDate);
 
     if (noteDate < weekStart || noteDate > weekEnd) {
       showMessage('Ngày ghi nhận không thuộc tuần đang chọn', 'error');
@@ -475,8 +496,8 @@ export default function StudentNotesPage() {
       return;
     }
 
-    const weekStart = selectedWeekInfo.startDate.slice(0, 10);
-    const weekEnd = selectedWeekInfo.endDate.slice(0, 10);
+    const weekStart = toVietnamDateString(selectedWeekInfo.startDate);
+    const weekEnd = toVietnamDateString(selectedWeekInfo.endDate);
 
     if (editDate < weekStart || editDate > weekEnd) {
       showMessage('Ngày ghi nhận không thuộc tuần đang chọn', 'error');
@@ -602,6 +623,50 @@ export default function StudentNotesPage() {
     } catch (error) {
       console.error('Lỗi xóa mẫu:', error);
       showMessage('Không thể xóa ghi chú mẫu', 'error');
+    }
+  };
+
+  const getRuleGroups = (student: StudentNote) => {
+    const groups = new Map<string, { ruleId: string; ruleCode: string; ruleTitle: string; total: number; pending: number; converted: number }>();
+    student.entries.forEach((entry) => {
+      if (!entry.ruleId) return;
+      const key = String(entry.ruleId);
+      const current = groups.get(key) || {
+        ruleId: key,
+        ruleCode: entry.ruleCode || '',
+        ruleTitle: entry.ruleTitle || '',
+        total: 0,
+        pending: 0,
+        converted: 0,
+      };
+      current.total += 1;
+      if (entry.violationCreated) current.converted += 1;
+      else current.pending += 1;
+      groups.set(key, current);
+    });
+    return Array.from(groups.values());
+  };
+
+  const handleConvertRule = async (student: StudentNote, ruleId: string) => {
+    const group = getRuleGroups(student).find((item) => item.ruleId === ruleId);
+    if (!group || group.pending < 3) return;
+    const confirmed = window.confirm(
+      `Chuyển 3 ghi chú chưa chuyển của ${student.studentName} (${student.className}) theo nội quy ${group.ruleCode} thành một vi phạm?`
+    );
+    if (!confirmed) return;
+
+    const key = `${student._id}_${ruleId}`;
+    try {
+      setConvertingRuleKey(key);
+      const response = await api.post(`/api/student-notes-weekly/${student._id}/convert-rule`, { ruleId });
+      showMessage(response.data?.message || 'Đã chuyển ghi chú thành vi phạm');
+      await fetchNotes();
+    } catch (error: any) {
+      console.error('Lỗi chuyển ghi chú thành vi phạm:', error);
+      showMessage(error.response?.data?.message || 'Không thể chuyển ghi chú thành vi phạm', 'error');
+      await fetchNotes();
+    } finally {
+      setConvertingRuleKey('');
     }
   };
 
@@ -965,11 +1030,12 @@ export default function StudentNotesPage() {
           </Typography>
         ) : (
           <TableContainer sx={{ overflowX: 'auto' }}>
-            <Table size="small" sx={{ minWidth: 1050 }}>
+            <Table size="small" sx={{ minWidth: 1320 }}>
               <TableHead>
                 <TableRow sx={{ bgcolor: '#eeeeee' }}>
                   <TableCell width={55}>STT</TableCell>
                   <TableCell sx={{ minWidth: 190 }}>Học sinh / Lớp</TableCell>
+                  <TableCell sx={{ minWidth: 250 }}>Theo dõi nội quy / Chuyển vi phạm</TableCell>
                   {weekDays.map((day) => (
                     <TableCell key={day.date} sx={{ minWidth: 175 }}>
                       <Typography fontWeight="bold">{day.label}</Typography>
@@ -993,6 +1059,44 @@ export default function StudentNotesPage() {
                       <Typography variant="body2" color="text.secondary">
                         {student.className}
                       </Typography>
+                    </TableCell>
+
+                    <TableCell sx={{ verticalAlign: 'top' }}>
+                      {getRuleGroups(student).length === 0 ? (
+                        <Typography variant="body2" color="text.disabled">Chưa liên kết nội quy</Typography>
+                      ) : (
+                        <Stack spacing={1}>
+                          {getRuleGroups(student).map((group) => {
+                            const key = `${student._id}_${group.ruleId}`;
+                            return (
+                              <Box key={group.ruleId} sx={{ p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
+                                <Typography variant="body2" fontWeight="bold">
+                                  {group.ruleCode} — {group.ruleTitle}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  Chưa chuyển: {group.pending} · Đã chuyển: {group.converted}
+                                </Typography>
+                                {group.pending >= 3 ? (
+                                  <Button
+                                    size="small"
+                                    variant="contained"
+                                    color="warning"
+                                    sx={{ mt: 0.75 }}
+                                    disabled={convertingRuleKey === key}
+                                    onClick={() => handleConvertRule(student, group.ruleId)}
+                                  >
+                                    {convertingRuleKey === key ? 'Đang chuyển...' : `Chuyển 3 ghi chú (${group.pending})`}
+                                  </Button>
+                                ) : (
+                                  <Typography variant="caption" display="block" color="text.secondary">
+                                    Cần thêm {3 - group.pending} ghi chú để chuyển
+                                  </Typography>
+                                )}
+                              </Box>
+                            );
+                          })}
+                        </Stack>
+                      )}
                     </TableCell>
 
                     {weekDays.map((day) => {
@@ -1027,11 +1131,19 @@ export default function StudentNotesPage() {
                                     {entry.content}
                                   </Typography>
 
+                                  {entry.ruleId && (
+                                    <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.5, flexWrap: 'wrap' }}>
+                                      <Chip size="small" color="info" variant="outlined" label={`${entry.ruleCode || ''} · ${entry.ruleTitle || 'Nội quy đã liên kết'}`} />
+                                      {entry.violationCreated && <Chip size="small" color="success" label="Đã chuyển vi phạm" />}
+                                    </Stack>
+                                  )}
+
                                   <Stack direction="row" spacing={0.5} sx={{ mt: 0.5 }}>
                                     <IconButton
                                       color="primary"
                                       size="small"
-                                      title="Chỉnh sửa"
+                                      title={entry.violationCreated ? 'Ghi chú đã chuyển thành vi phạm' : 'Chỉnh sửa'}
+                                      disabled={Boolean(entry.violationCreated)}
                                       onClick={() => handleOpenEdit(student, entry)}
                                     >
                                       <Edit fontSize="small" />
@@ -1039,7 +1151,8 @@ export default function StudentNotesPage() {
                                     <IconButton
                                       color="error"
                                       size="small"
-                                      title="Xóa"
+                                      title={entry.violationCreated ? 'Ghi chú đã chuyển thành vi phạm' : 'Xóa'}
+                                      disabled={Boolean(entry.violationCreated)}
                                       onClick={() => handleDeleteNote(student._id, entry._id)}
                                     >
                                       <Delete fontSize="small" />
