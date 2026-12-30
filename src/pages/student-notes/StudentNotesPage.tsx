@@ -1061,7 +1061,7 @@ export default function StudentNotesPage() {
                             return (
                               <Box key={group.ruleId} sx={{ p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}>
                                 <Typography variant="body2" fontWeight="bold">
-                                  {group.ruleCode} — {group.ruleTitle}
+                                  Mã nội quy: {group.ruleCode}
                                 </Typography>
                                 <Typography variant="caption" color="text.secondary">
                                   Chưa chuyển: {group.pending} · Đã chuyển: {group.converted}
@@ -1123,7 +1123,7 @@ export default function StudentNotesPage() {
 
                                   {entry.ruleId && (
                                     <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mt: 0.5, flexWrap: 'wrap' }}>
-                                      <Chip size="small" color="info" variant="outlined" label={`${entry.ruleCode || ''} · ${entry.ruleTitle || 'Nội quy đã liên kết'}`} />
+                                      <Chip size="small" color="info" variant="outlined" label={`Mã nội quy: ${entry.ruleCode}`} />
                                       {entry.violationCreated && <Chip size="small" color="success" label="Đã chuyển vi phạm" />}
                                     </Stack>
                                   )}
