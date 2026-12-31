@@ -829,18 +829,7 @@ const filteredNotes = useMemo(() => {
               </MenuItem>
             ))}
           </TextField>
-          <FormControlLabel
-            control={
-              <Switch
-                checked={filterRepeatedRules}
-                onChange={(event) =>
-                  setFilterRepeatedRules(event.target.checked)
-                }
-                color="primary"
-              />
-            }
-            label="Chỉ hiển thị học sinh có cùng mã nội quy từ 2 lần trở lên"
-          />
+          
           <TextField
             label="Tìm học sinh theo tên"
             placeholder="Nhập tên học sinh..."
@@ -1038,7 +1027,18 @@ const filteredNotes = useMemo(() => {
           onChange={(event) => setRecordSearch(event.target.value)}
           sx={{ mb: 2 }}
         />
-
+        <FormControlLabel
+            control={
+              <Switch
+                checked={filterRepeatedRules}
+                onChange={(event) =>
+                  setFilterRepeatedRules(event.target.checked)
+                }
+                color="primary"
+              />
+            }
+            label="Chỉ hiển thị học sinh có cùng mã nội quy từ 2 lần trở lên"
+          />
         {!selectedWeekInfo ? (
           <Typography color="text.secondary" textAlign="center" sx={{ py: 4 }}>
             Vui lòng chọn tuần học để xem bảng ghi nhận.
