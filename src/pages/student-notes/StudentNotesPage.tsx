@@ -202,7 +202,9 @@ export default function StudentNotesPage() {
 
   // Tìm kiếm trong bảng
   const [recordSearch, setRecordSearch] = useState('');
-
+  // Lọc học sinh có cùng mã nội quy từ 2 lần trở lên
+  const [filterRepeatedRules, setFilterRepeatedRules] = useState(false);
+  
   // Sửa một ghi chú con
   const [editingNote, setEditingNote] = useState<StudentNote | null>(null);
   const [editingEntryId, setEditingEntryId] = useState('');
@@ -676,32 +678,70 @@ export default function StudentNotesPage() {
       setConvertingRuleKey('');
     }
   };
+  const hasRepeatedRule = (student: StudentNote) => {
+  const ruleCounts = new Map<string, number>();
 
+  student.entries.forEach((entry) => {
+    const ruleCode = String(entry.ruleCode || '')
+      .trim()
+      .toUpperCase();
+
+    if (!ruleCode) return;
+
+    ruleCounts.set(
+      ruleCode,
+      (ruleCounts.get(ruleCode) || 0) + 1
+    );
+  });
+
+  return Array.from(ruleCounts.values()).some(
+    (count) => count >= 2
+  );
+};
   // ==============================
   // FILTER / EXPORT
   // ==============================
+  
+const filteredNotes = useMemo(() => {
+  const keyword = recordSearch.trim().toLowerCase();
 
-  const filteredNotes = useMemo(() => {
-    const keyword = recordSearch.trim().toLowerCase();
+  return notes
+    .filter((student) => {
+      if (!keyword) return true;
 
-    return notes
-      .filter((student) => {
-        if (!keyword) return true;
+      return (
+        student.studentName.toLowerCase().includes(keyword) ||
+        student.className.toLowerCase().includes(keyword) ||
+        student.entries.some((entry) =>
+          entry.content.toLowerCase().includes(keyword)
+        )
+      );
+    })
+    .filter((student) => student.entries.length > 0)
+    .filter((student) => {
+      if (!filterRepeatedRules) return true;
 
-        return (
-          student.studentName.toLowerCase().includes(keyword) ||
-          student.className.toLowerCase().includes(keyword) ||
-          student.entries.some((entry) =>
-            entry.content.toLowerCase().includes(keyword)
-          )
-        );
-      })
-      .filter((student) => student.entries.length > 0)
-      .sort((a, b) => {
-        const classCompare = a.className.localeCompare(b.className, 'vi');
-        return classCompare || a.studentName.localeCompare(b.studentName, 'vi');
+      const counts = new Map<string, number>();
+
+      student.entries.forEach((entry) => {
+        const code = String(entry.ruleCode || '')
+          .trim()
+          .toUpperCase();
+
+        if (code) {
+          counts.set(code, (counts.get(code) || 0) + 1);
+        }
       });
-  }, [notes, recordSearch]);
+
+      return Array.from(counts.values()).some(
+        (count) => count >= 2
+      );
+    })
+    .sort((a, b) => {
+      const classCompare = a.className.localeCompare(b.className, 'vi');
+      return classCompare || a.studentName.localeCompare(b.studentName, 'vi');
+    });
+}, [notes, recordSearch, filterRepeatedRules]);
 
   const totalEntries = filteredNotes.reduce(
     (total, student) => total + student.entries.length,
@@ -807,7 +847,18 @@ export default function StudentNotesPage() {
               </MenuItem>
             ))}
           </TextField>
-
+          <FormControlLabel
+            control={
+              <Switch
+                checked={filterRepeatedRules}
+                onChange={(event) =>
+                  setFilterRepeatedRules(event.target.checked)
+                }
+                color="primary"
+              />
+            }
+            label="Chỉ hiển thị học sinh có cùng mã nội quy từ 2 lần trở lên"
+          />
           <TextField
             label="Tìm học sinh theo tên"
             placeholder="Nhập tên học sinh..."
