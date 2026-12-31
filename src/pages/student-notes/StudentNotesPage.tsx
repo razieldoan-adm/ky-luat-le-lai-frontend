@@ -8,6 +8,7 @@ import {
   Button,
   Chip,
   CircularProgress,
+  FormControlLabel,
   Dialog,
   DialogActions,
   DialogContent,
@@ -678,26 +679,7 @@ export default function StudentNotesPage() {
       setConvertingRuleKey('');
     }
   };
-  const hasRepeatedRule = (student: StudentNote) => {
-  const ruleCounts = new Map<string, number>();
 
-  student.entries.forEach((entry) => {
-    const ruleCode = String(entry.ruleCode || '')
-      .trim()
-      .toUpperCase();
-
-    if (!ruleCode) return;
-
-    ruleCounts.set(
-      ruleCode,
-      (ruleCounts.get(ruleCode) || 0) + 1
-    );
-  });
-
-  return Array.from(ruleCounts.values()).some(
-    (count) => count >= 2
-  );
-};
   // ==============================
   // FILTER / EXPORT
   // ==============================
